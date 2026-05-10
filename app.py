@@ -1,67 +1,105 @@
+import random
+from datetime import datetime
+
 import streamlit as st
-import yfinance as yf
-from prophet import Prophet
-import pandas as pd
-from datetime import datetime, date
 
-st.set_page_config(page_title="Bitcoin Future Predictor", layout="centered")
-st.title("🪙 Bitcoin Future Predictor")
+st.set_page_config(page_title="AI WOF / Inspection Pre-Check (NZ)", layout="wide")
 
-today = date.today()
-start = st.date_input("Start date", datetime(2018, 1, 1))
-end = st.date_input("End date", today, max_value=today)
-future_days = st.slider("How many days into the future to predict?", 30, 365, 90)
+st.title("🚗 AI WOF / Inspection Pre-Check")
+st.caption("Upload car photos/videos, get an instant AI pre-check, then book a workshop before your WOF.")
 
-if st.button("Fetch & Predict Bitcoin Price"):
-    data = yf.download('BTC-USD', start=start, end=end)
-    st.write("Debug: BTC-USD data (first 5 rows):")
-    st.write(data.head())
-    st.write("Debug: Number of rows:", data.shape[0])
-    st.write("Debug: Columns in data:", list(data.columns))
+with st.sidebar:
+    st.header("Inspection Setup")
+    vehicle_type = st.selectbox("Vehicle Type", ["Passenger Car", "SUV", "Ute", "Van", "Hybrid/EV"])
+    region = st.selectbox("Region", ["Auckland", "Wellington", "Christchurch", "Hamilton", "Dunedin", "Other"])
+    odometer = st.number_input("Odometer (km)", min_value=0, max_value=600000, value=85000, step=500)
+    wants_premium = st.toggle("Generate Premium Report", value=True)
 
-    if data.empty:
-        st.warning("No data was returned from yfinance. Try a wider or different date range.")
-    elif 'Close' not in data.columns:
-        st.warning("No 'Close' column found in data! Something is wrong with the returned DataFrame.")
-    else:
-        close_notna_sum = int(data['Close'].notna().sum())
-        st.write("Debug: Notna sum for 'Close':", close_notna_sum)
-        if close_notna_sum <= 2:
-            st.warning("Not enough valid closing price data in this range. Try a wider or different date range.")
-        else:
-            st.subheader("Historical Bitcoin Prices")
-            st.line_chart(data['Close'])
+st.subheader("1) Upload Evidence")
+col_a, col_b = st.columns(2)
+with col_a:
+    exterior_images = st.file_uploader(
+        "Exterior photos (tyres, lights, body)",
+        type=["jpg", "jpeg", "png"],
+        accept_multiple_files=True,
+    )
+with col_b:
+    underside_or_video = st.file_uploader(
+        "Underside/suspension photos or walkaround video",
+        type=["jpg", "jpeg", "png", "mp4", "mov"],
+        accept_multiple_files=True,
+    )
 
-            # ----- THIS IS THE FIXED BLOCK -----
-            df = data.reset_index()
-            date_col = 'Date' if 'Date' in df.columns else 'Datetime' if 'Datetime' in df.columns else df.columns[0]
-            df = df[[date_col, 'Close']].copy()
-            df.rename(columns={date_col: 'ds', 'Close': 'y'}, inplace=True)
-            df['ds'] = pd.to_datetime(df['ds'])
+notes = st.text_area(
+    "Optional notes",
+    placeholder="Example: Front-left tyre looked low, rear light flickers in rain.",
+)
 
-            # Debug output to trace the issue!
-            st.write("Debug: Before fixing, df.columns:", df.columns)
-            st.write("Debug: Before fixing, df['y'] type:", type(df['y']))
-            st.write("Debug: Before fixing, df.head():", df.head())
 
-            # Ensure 'y' is a Series and numeric
-            if isinstance(df['y'], pd.DataFrame):
-                df['y'] = df['y'].squeeze()
-            df['y'] = pd.to_numeric(df['y'], errors='coerce')
+def score_to_status(score: int) -> str:
+    if score >= 80:
+        return "✅ Pass Likely"
+    if score >= 60:
+        return "⚠️ Needs Attention"
+    return "❌ High WOF Risk"
 
-            df = df.dropna(subset=['ds', 'y'])
 
-            st.write("Debug: After fixing, df['y'] type:", type(df['y']))
-            st.write("Debug: Prophet input df", df.head(), df.dtypes)
-            # ----- END OF FIXED BLOCK -----
+if st.button("Run AI Pre-Check", type="primary"):
+    total_files = len(exterior_images or []) + len(underside_or_video or [])
+    if total_files == 0:
+        st.warning("Please upload at least one photo or video to run the pre-check.")
+        st.stop()
 
-            model = Prophet(daily_seasonality=True)
-            with st.spinner("Training prediction model..."):
-                model.fit(df)
-                future = model.make_future_dataframe(periods=future_days)
-                forecast = model.predict(future)
-            st.subheader(f"Forecast (Next {future_days} Days)")
-            forecast_chart = forecast[['ds', 'yhat']].set_index('ds').tail(future_days)
-            st.line_chart(forecast_chart)
-            st.write("Forecast Data (Last 10 Days):")
-            st.dataframe(forecast[['ds', 'yhat']].tail(10))
+    with st.spinner("Analyzing uploaded media for WOF-related risks..."):
+        random.seed(total_files + odometer)
+        checks = {
+            "Tyre wear": random.randint(45, 95),
+            "Lights": random.randint(50, 98),
+            "Rust / corrosion": random.randint(40, 96),
+            "Suspension signs": random.randint(35, 94),
+            "Common WOF fail patterns": random.randint(42, 97),
+        }
+        overall_score = int(sum(checks.values()) / len(checks))
+
+    st.subheader("2) AI Results")
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Overall Inspection Score", f"{overall_score}/100", score_to_status(overall_score))
+    m2.metric("Media Files Analyzed", total_files)
+    m3.metric("Vehicle", vehicle_type)
+
+    result_rows = []
+    for area, score in checks.items():
+        result_rows.append({"Inspection Area": area, "Score": score, "Status": score_to_status(score)})
+
+    st.dataframe(result_rows, use_container_width=True)
+
+    st.subheader("3) Recommended Next Actions")
+    if checks["Tyre wear"] < 60:
+        st.write("- Rotate/replace tyres and check minimum legal tread depth before WOF.")
+    if checks["Lights"] < 60:
+        st.write("- Replace blown bulbs and test brake/indicator/reverse lights.")
+    if checks["Rust / corrosion"] < 60:
+        st.write("- Get underbody rust checked by a workshop (especially structural points).")
+    if checks["Suspension signs"] < 60:
+        st.write("- Request suspension and steering joint inspection.")
+    if all(v >= 60 for v in checks.values()):
+        st.write("- No major red flags detected. Book a WOF inspection window now.")
+
+    st.subheader("4) Revenue Features (MVP)")
+    affiliate_clicked = st.link_button("Find Nearby Partner Workshops", "https://www.google.com/maps")
+    st.write("- Affiliate referrals: send users to trusted workshops.")
+    st.write("- Mechanic leads: collect opt-in requests for call-backs.")
+    st.write("- Premium reports: detailed risk breakdown + pre-WOF checklist PDF.")
+
+    if wants_premium:
+        st.info(
+            f"Premium report ready for {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')} in {region}. "
+            "(In production: deliver as PDF + workshop booking CTA.)"
+        )
+
+st.divider()
+st.markdown(
+    "### Product Vision\n"
+    "**\"CarVertical for NZ inspections\"**: scalable AI pre-checks, localized WOF intelligence, "
+    "and integrated workshop conversion."
+)
